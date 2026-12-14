@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ask the Bank Database</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 0; background: #f5f7fa; color: #1f2933; }
+        header { background: #1f4e79; color: #fff; padding: 20px 32px; }
+        header p { margin: 4px 0 0; opacity: .85; }
+        main { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+        .card { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.08); overflow-x: auto; }
+        #q { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; }
+        button { background: #1f4e79; color: #fff; border: 0; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
+        button:disabled { opacity: .5; }
+        .examples button { background: #e4e7eb; color: #1f2933; margin: 4px 4px 0 0; font-size: 13px; }
+        pre { background: #102a43; color: #d9e2ec; padding: 12px; border-radius: 6px; white-space: pre-wrap; }
+        table { border-collapse: collapse; font-size: 14px; }
+        th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #e4e7eb; }
+        .stats { color: #52606d; font-size: 13px; } .error { color: #b42318; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>Ask the Bank Database</h1>
+    <p>Ask in plain English. Claude writes the SQL, which is checked and run as a read-only user.</p>
+</header>
+<main>
+    <div class="card">
+        <input id="q" placeholder="e.g. Which customers had failed payments last week?">
+        <p><button id="ask">Ask</button> <span id="status" class="stats"></span></p>
+        <div class="examples">
+            <button>Total completed payment value by scheme this month</button>
+            <button>Top 5 customers by total balance</button>
+            <button>Failed payments in the last 7 days with the reason</button>
+            <button>Average CHAPS payment for Premier customers</button>
+            <button>Delete all failed payments</button>
+        </div>
+    </div>
+    <div id="out" hidden>
+        <div class="card"><b>Explanation:</b> <span id="explanation"></span><pre id="sql"></pre></div>
+        <div class="card" id="table"></div>
+    </div>
+</main>
+<script>
+    const esc = s => s === null ? '' : String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const status = document.getElementById('status');
+
+    async function ask() {
+        const question = document.getElementById('q').value.trim();
+        if (!question) return;
+        status.className = 'stats'; status.textContent = 'Asking Claude...';
+        document.getElementById('ask').disabled = true;
+        try {
+            const res = await fetch('/api/ask', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ question })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || res.statusText);
+            document.getElementById('out').hidden = false;
+            document.getElementById('explanation').textContent = data.explanation;
+            document.getElementById('sql').textContent = data.sql || '(no query generated)';
+            document.getElementById('table').innerHTML = !data.answerable ? '' :
+                `<table><thead><tr>${data.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+                 <tbody>${data.rows.map(r => `<tr>${data.columns.map(c => `<td>${esc(r[c])}</td>`).join('')}</tr>`).join('')}</tbody></table>
+                 <p class="stats">${data.rows.length} rows${data.truncated ? ' (truncated)' : ''}</p>`;
+            status.textContent = `${data.inputTokens} input / ${data.outputTokens} output tokens · ${data.latencyMs} ms`;
+        } catch (e) {
+            status.className = 'error'; status.textContent = e.message;
+        } finally {
+            document.getElementById('ask').disabled = false;
+        }
+    }
+    document.getElementById('ask').onclick = ask;
+    document.getElementById('q').addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
+    document.querySelectorAll('.examples button').forEach(b => b.onclick = () => {
+        document.getElementById('q').value = b.textContent; ask();
+    });
+</script>
+</body>
+</html>
